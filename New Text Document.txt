@@ -1,0 +1,608 @@
+import axios from "axios";
+
+const API = axios.create({
+  baseURL: "http://localhost:8080/api",
+  headers: { "Content-Type": "application/json" },
+});
+
+export const getErrorMessage = (err) => {
+  if (err?.response?.data) {
+    const data = err.response.data;
+    if (typeof data === "object") {
+      return data.message || data.error || JSON.stringify(data);
+    }
+    if (typeof data === "string") {
+      return data;
+    }
+  }
+  return err?.message || "An unexpected error occurred.";
+};
+
+export default API;
+import React, { useState, useEffect } from "react";
+import API, { getErrorMessage } from "../services/api";
+import "./CategoryPage.css"; // Connected Category CSS
+
+export default function CategoryPage() {
+  const [categories, setCategories] = useState([]);
+  const [name, setName] = useState("");
+  const [status, setStatus] = useState(1);
+  const [editId, setEditId] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    loadCategories();
+  }, []);
+
+  const loadCategories = () => {
+    API.get("/categories")
+      .then((res) => {
+        console.log("Success:", res.data);
+        setCategories(res.data);
+      })
+      .catch((err) => {
+        console.log(err);
+        setError(getErrorMessage(err));
+      });
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!name.trim()) return setError("Category Name cannot be empty");
+    if (!/^[a-zA-Z\s]+$/.test(name)) return setError("Only letters allowed");
+
+    const data = { categoryName: name, status };
+    const request = editId
+      ? API.put(`/categories/${editId}`, data)
+      : API.post("/categories", data);
+
+    request
+      .then(() => {
+        setName("");
+        setStatus(1);
+        setEditId(null);
+        setError("");
+        loadCategories();
+      })
+      .catch((err) => setError(getErrorMessage(err)));
+  };
+
+  const handleDelete = (id) => {
+    if (window.confirm("Confirm delete?")) {
+      API.delete(`/categories/${id}`)
+        .then(() => {
+          setError("");
+          loadCategories();
+        })
+        .catch((err) => setError(getErrorMessage(err)));
+    }
+  };
+
+  return (
+    <div className="module-container">
+      <div className="form-card">
+        <h3>{editId ? "Edit Category" : "Add Category"}</h3>
+        <form onSubmit={handleSubmit}>
+          {error && <div className="error-banner">{error}</div>}
+          <div className="form-group">
+            <input
+              type="text"
+              placeholder="Category Name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="input-field"
+            />
+            <select
+              value={status}
+              onChange={(e) => setStatus(Number(e.target.value))}
+              className="select-dropdown"
+            >
+              <option value={1}>Enable</option>
+              <option value={0}>Disable</option>
+            </select>
+            <button type="submit" className="btn-submit">
+              {editId ? "Update" : "Save"}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <h3>View Categories</h3>
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Category Name</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {categories.map((c) => (
+            <tr key={c.categoryId}>
+              <td>{c.categoryId}</td>
+              <td>{c.categoryName}</td>
+              <td
+                className={c.status === 1 ? "status-enable" : "status-disable"}
+              >
+                {c.status === 1 ? "Enable" : "Disable"}
+              </td>
+              <td>
+                <button
+                  onClick={() => {
+                    setEditId(c.categoryId);
+                    setName(c.categoryName);
+                    setStatus(c.status);
+                  }}
+                  className="btn-edit"
+                >
+                  Edit
+                </button>
+                <button
+                  onClick={() => handleDelete(c.categoryId)}
+                  className="btn-delete"
+                >
+                  Delete
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+import React, { useState, useEffect } from "react";
+import API, { getErrorMessage } from "../services/api";
+import "./CategoryPage.css"; // Sharing core Table styles
+import "./SubCategoryPage.css"; // Connected SubCategory CSS
+
+export default function SubCategoryPage() {
+  const [subCategories, setSubCategories] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [name, setName] = useState("");
+  const [catId, setCatId] = useState("");
+  const [status, setStatus] = useState(1);
+  const [editId, setEditId] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const loadData = () => {
+    API.get("/subcategories")
+      .then((res) => setSubCategories(res.data))
+      .catch((err) => setError(getErrorMessage(err)));
+
+    API.get("/categories")
+      .then((res) => setCategories(res.data.filter((c) => c.status === 1)))
+      .catch((err) => setError(getErrorMessage(err)));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!catId) return setError("Please select a Category");
+    if (!name.trim()) return setError("SubCategory Name cannot be empty");
+    if (!/^[a-zA-Z\s]+$/.test(name)) return setError("Only letters allowed in SubCategory Name");
+
+    const data = {
+      subCategoryName: name.trim(),
+      status,
+      category: { categoryId: Number(catId) },
+    };
+    const request = editId
+      ? API.put(`/subcategories/${editId}`, data)
+      : API.post("/subcategories", data);
+
+    request
+      .then(() => {
+        handleCancel();
+        setError("");
+        loadData();
+      })
+      .catch((err) => setError(getErrorMessage(err)));
+  };
+
+  const handleEdit = (sub) => {
+    setEditId(sub.subCategoryId);
+    setName(sub.subCategoryName);
+    setStatus(sub.status);
+    setCatId(sub.category?.categoryId || "");
+    setError("");
+  };
+
+  const handleDelete = (id) => {
+    if (window.confirm("Confirm delete?")) {
+      API.delete(`/subcategories/${id}`)
+        .then(() => {
+          setError("");
+          loadData();
+        })
+        .catch((err) => setError(getErrorMessage(err)));
+    }
+  };
+
+  const handleCancel = () => {
+    setName("");
+    setCatId("");
+    setStatus(1);
+    setEditId(null);
+    setError("");
+  };
+
+  return (
+    <div className="module-container">
+      <h3>{editId ? "Edit SubCategory" : "Add SubCategory"}</h3>
+      {error && <div className="error-banner">{error}</div>}
+
+      <form onSubmit={handleSubmit} className="subcategory-form">
+        <label>Category Selection</label>
+        <select value={catId} onChange={(e) => setCatId(e.target.value)}>
+          <option value="">-- Select Category --</option>
+          {categories.map((c) => (
+            <option key={c.categoryId} value={c.categoryId}>
+              {c.categoryName}
+            </option>
+          ))}
+        </select>
+
+        <label>SubCategory Name</label>
+        <input
+          type="text"
+          placeholder="e.g., Mobile"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+
+        <label>Status</label>
+        <select
+          value={status}
+          onChange={(e) => setStatus(Number(e.target.value))}
+        >
+          <option value={1}>Enable</option>
+          <option value={0}>Disable</option>
+        </select>
+
+        <div className="form-actions" style={{ display: "flex", gap: "10px" }}>
+          <button type="submit" className="btn-save-sub" style={{ flex: 1 }}>
+            {editId ? "Update" : "Save SubCategory"}
+          </button>
+          {editId && (
+            <button type="button" onClick={handleCancel} className="btn-delete" style={{ flex: 1 }}>
+              Cancel
+            </button>
+          )}
+        </div>
+      </form>
+
+      <h3>View SubCategories</h3>
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Category Name</th>
+            <th>SubCategory Name</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {subCategories.map((s) => (
+            <tr key={s.subCategoryId}>
+              <td>{s.subCategoryId}</td>
+              <td>{s.category?.categoryName}</td>
+              <td>{s.subCategoryName}</td>
+              <td
+                className={s.status === 1 ? "status-enable" : "status-disable"}
+              >
+                {s.status === 1 ? "Enable" : "Disable"}
+              </td>
+              <td>
+                <button onClick={() => handleEdit(s)} className="btn-edit">
+                  Edit
+                </button>
+                <button onClick={() => handleDelete(s.subCategoryId)} className="btn-delete">
+                  Delete
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+import React, { useState, useEffect } from "react";
+import API, { getErrorMessage } from "../services/api";
+import "./CategoryPage.css"; // Sharing standard Table styles
+import "./ProductPage.css"; // Connected Product Grid CSS
+
+export default function ProductPage() {
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [subCategories, setSubCategories] = useState([]);
+
+  const [name, setName] = useState("");
+  const [price, setPrice] = useState("");
+  const [catId, setCatId] = useState("");
+  const [subCatId, setSubCatId] = useState("");
+  const [status, setStatus] = useState(1);
+  const [editId, setEditId] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    loadProducts();
+    API.get("/categories")
+      .then((res) => setCategories(res.data.filter((c) => c.status === 1)))
+      .catch((err) => setError(getErrorMessage(err)));
+  }, []);
+
+  const loadProducts = () => {
+    API.get("/products")
+      .then((res) => setProducts(res.data))
+      .catch((err) => setError(getErrorMessage(err)));
+  };
+
+  const handleCategoryChange = (id, callbackSubCatId = "") => {
+    setCatId(id);
+    setSubCatId("");
+    if (id) {
+      API.get(`/subcategories/category/${id}`)
+        .then((res) => {
+          const activeSubs = res.data.filter((s) => s.status === 1);
+          setSubCategories(activeSubs);
+          if (callbackSubCatId) {
+            setSubCatId(callbackSubCatId);
+          }
+        })
+        .catch((err) => setError(getErrorMessage(err)));
+    } else {
+      setSubCategories([]);
+    }
+  };
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    if (!catId) return setError("Please select a Category");
+    if (!subCatId) return setError("Please select a SubCategory");
+    if (!name.trim()) return setError("Product Name cannot be empty");
+    if (!price) return setError("Price cannot be empty");
+    if (Number(price) < 500) return setError("Price must be >= 500");
+
+    const data = {
+      productName: name.trim(),
+      price: Number(price),
+      status,
+      category: { categoryId: Number(catId) },
+      subCategory: { subCategoryId: Number(subCatId) },
+    };
+
+    const request = editId
+      ? API.put(`/products/${editId}`, data)
+      : API.post("/products", data);
+
+    request
+      .then(() => {
+        handleCancel();
+        setError("");
+        loadProducts();
+      })
+      .catch((err) => setError(getErrorMessage(err)));
+  };
+
+  const handleEdit = (p) => {
+    setEditId(p.productId);
+    setName(p.productName);
+    setPrice(p.price);
+    setStatus(p.status);
+    setCatId(p.category?.categoryId || "");
+    if (p.category?.categoryId) {
+      handleCategoryChange(p.category.categoryId, p.subCategory?.subCategoryId || "");
+    } else {
+      setSubCategories([]);
+      setSubCatId("");
+    }
+    setError("");
+  };
+
+  const handleDelete = (id) => {
+    if (window.confirm("Confirm delete?")) {
+      API.delete(`/products/${id}`)
+        .then(() => {
+          setError("");
+          loadProducts();
+        })
+        .catch((err) => setError(getErrorMessage(err)));
+    }
+  };
+
+  const handleCancel = () => {
+    setName("");
+    setPrice("");
+    setCatId("");
+    setSubCatId("");
+    setStatus(1);
+    setEditId(null);
+    setError("");
+    setSubCategories([]);
+  };
+
+  return (
+    <div className="module-container">
+      <h3>{editId ? "Edit Product" : "Add New Product"}</h3>
+      {error && <div className="error-banner">{error}</div>}
+
+      <form onSubmit={handleSave} className="product-form-grid">
+        <div>
+          <label>Category</label>
+          <select
+            value={catId}
+            onChange={(e) => handleCategoryChange(e.target.value)}
+          >
+            <option value="">-- Choose Category --</option>
+            {categories.map((c) => (
+              <option key={c.categoryId} value={c.categoryId}>
+                {c.categoryName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label>SubCategory</label>
+          <select
+            value={subCatId}
+            onChange={(e) => setSubCatId(e.target.value)}
+            disabled={!catId}
+            className={!catId ? "disabled-dropdown" : ""}
+          >
+            <option value="">-- Choose SubCategory --</option>
+            {subCategories.map((s) => (
+              <option key={s.subCategoryId} value={s.subCategoryId}>
+                {s.subCategoryName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label>Product Name</label>
+          <input
+            type="text"
+            placeholder="Item Name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+
+        <div>
+          <label>Price (₹)</label>
+          <input
+            type="number"
+            placeholder="Min 500"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            className="price-input"
+          />
+        </div>
+
+        <div>
+          <label>Status</label>
+          <select
+            value={status}
+            onChange={(e) => setStatus(Number(e.target.value))}
+          >
+            <option value={1}>Enable</option>
+            <option value={0}>Disable</option>
+          </select>
+        </div>
+
+        <div className="form-actions" style={{ gridColumn: "1 / -1", display: "flex", gap: "10px" }}>
+          <button type="submit" className="btn-product-submit" style={{ flex: 1 }}>
+            {editId ? "Update Product Record" : "Save Product Record"}
+          </button>
+          {editId && (
+            <button type="button" onClick={handleCancel} className="btn-delete" style={{ flex: 1, padding: "12px", fontSize: "1rem", fontWeight: "bold" }}>
+              Cancel
+            </button>
+          )}
+        </div>
+      </form>
+
+      <h3>View Products Table</h3>
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Category</th>
+            <th>SubCategory</th>
+            <th>Product</th>
+            <th>Price</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {products.map((p) => (
+            <tr key={p.productId}>
+              <td>{p.productId}</td>
+              <td>{p.category?.categoryName}</td>
+              <td>{p.subCategory?.subCategoryName}</td>
+              <td>{p.productName}</td>
+              <td>₹{p.price}</td>
+              <td
+                className={p.status === 1 ? "status-enable" : "status-disable"}
+              >
+                {p.status === 1 ? "Enable" : "Disable"}
+              </td>
+              <td>
+                <button onClick={() => handleEdit(p)} className="btn-edit">
+                  Edit
+                </button>
+                <button onClick={() => handleDelete(p.productId)} className="btn-delete">
+                  Delete
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+import React, { useState } from "react";
+import CategoryPage from "./features/CategoryPage";
+import SubCategoryPage from "./features/SubCategoryPage";
+import ProductPage from "./features/ProductPage";
+import "./components/Navbar.css"; // Importing connected Navbar CSS
+
+export default function App() {
+  const [view, setView] = useState("category");
+
+  return (
+    <div className="app-container">
+      {/* Navbar UI connected directly to classes inside Navbar.css */}
+      <nav className="navbar">
+        <h2 className="navbar-brand">PRODUCT SYSTEM</h2>
+        <div className="navbar-links">
+          <button
+            onClick={() => setView("category")}
+            className={`navbar-btn ${view === "category" ? "active" : ""}`}
+          >
+            Category
+          </button>
+          <button
+            onClick={() => setView("subcategory")}
+            className={`navbar-btn ${view === "subcategory" ? "active" : ""}`}
+          >
+            SubCategory
+          </button>
+          <button
+            onClick={() => setView("product")}
+            className={`navbar-btn ${view === "product" ? "active" : ""}`}
+          >
+            Product
+          </button>
+        </div>
+      </nav>
+
+      <div style={{ padding: "20px", maxWidth: "1000px", margin: "0 auto" }}>
+        {view === "category" && <CategoryPage />}
+        {view === "subcategory" && <SubCategoryPage />}
+        {view === "product" && <ProductPage />}
+      </div>
+    </div>
+  );
+}
+import React from "react";
+import ReactDOM from "react-dom/client";
+import "./index.css";
+import App from "./App";
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);
